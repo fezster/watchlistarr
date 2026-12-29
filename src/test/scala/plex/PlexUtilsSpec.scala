@@ -2,6 +2,7 @@ package plex
 
 import cats.effect.IO
 import http.HttpClient
+import io.circe.Json
 import io.circe.parser._
 import model.{GraphQLQuery, Item}
 import org.http4s.{Method, Uri}
@@ -224,7 +225,12 @@ class PlexUtilsSpec extends AnyFlatSpec with Matchers with PlexUtils with MockFa
         Some("test-token"),
         *
       )
-      .returning(IO.pure(parse(Source.fromResource("plex-get-watchlist-from-friend.json").getLines().mkString("\n"))))
+      .onCall { (_: Method, _: Uri, _: Option[String], payload: Option[Json]) =>
+        payload.flatMap(_.hcursor.downField("variables").focus) shouldBe Some(
+          Json.obj("first" -> 100.asJson, "uuid" -> "ecdb6as0230e2115".asJson)
+        )
+        IO.pure(parse(Source.fromResource("plex-get-watchlist-from-friend.json").getLines().mkString("\n")))
+      }
       .once()
 
     val eitherResult = getWatchlistIdsForUser(config, mockClient, "test-token")(
@@ -279,6 +285,28 @@ class PlexUtilsSpec extends AnyFlatSpec with Matchers with PlexUtils with MockFa
       "movie",
       "/library/metadata/5d77688b9ab54400214e789b"
     )
+  }
+
+  it should "send pagination variables as a JSON object with an escaped cursor" in {
+    val mockClient = mock[HttpClient]
+    val config = createConfiguration(Set("test-token"))
+    val cursor = "cursor\"with\\punctuation"
+    (mockClient.httpRequest _)
+      .expects(
+        Method.POST,
+        Uri.unsafeFromString("https://community.plex.tv/api"),
+        Some("test-token"),
+        *
+      )
+      .onCall { (_: Method, _: Uri, _: Option[String], payload: Option[Json]) =>
+        payload.flatMap(_.hcursor.downField("variables").focus) shouldBe Some(
+          Json.obj("first" -> 100.asJson, "uuid" -> "friend-id".asJson, "after" -> cursor.asJson)
+        )
+        IO.pure(parse(Source.fromResource("plex-get-watchlist-from-friend.json").getLines().mkString("\n")))
+      }
+      .once()
+    getWatchlistIdsForUser(config, mockClient, "test-token")(User("friend-id", "friend"), Some(cursor))
+      .value.unsafeRunSync().isRight shouldBe true
   }
 
   private def createConfiguration(plexTokens: Set[String]): PlexConfiguration = PlexConfiguration(

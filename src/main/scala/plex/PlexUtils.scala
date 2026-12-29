@@ -8,6 +8,7 @@ import http.HttpClient
 import model.{GraphQLQuery, Item}
 import org.http4s.{Method, Uri}
 import org.slf4j.LoggerFactory
+import io.circe.Json
 import io.circe.generic.extras
 import io.circe.generic.extras.auto._
 import io.circe.syntax.EncoderOps
@@ -157,18 +158,10 @@ trait PlexUtils {
                         title
                         type
                       }""".stripMargin,
-      if (page.isEmpty) {
-        Some(s"""{
-             |  "first": 100,
-             |  "uuid": "${user.id}"
-             |}""".stripMargin.asJson)
-      } else {
-        Some(s"""{
-             |  "first": 100,
-             |  "after": "${page.getOrElse("")}",
-             |  "uuid": "${user.id}"
-             |}""".stripMargin.asJson)
-      }
+      Some(Json.obj(
+        (Seq("first" -> 100.asJson, "uuid" -> user.id.asJson) ++
+          page.map(cursor => "after" -> cursor.asJson).toSeq): _*
+      ))
     )
 
     for {
